@@ -24,6 +24,7 @@ Fecha: 2025-11-23
 import os
 import sys
 import json
+import time
 import logging
 from datetime import datetime, timedelta
 from typing import Dict, List, Tuple, Optional
@@ -69,12 +70,172 @@ OUTPUT_DIR = "optimization_results"
 RESULTS_CSV = os.path.join(OUTPUT_DIR, "optimization_results.csv")
 BEST_PARAMS_JSON = os.path.join(OUTPUT_DIR, "best_params.json")
 
+# Paths de caché
+CACHE_DIR = "data/cache"
+CACHE_FILE = os.path.join(CACHE_DIR, "BTCUSDT_5m_optimization.csv")
+CACHE_MAX_AGE_HOURS = 4  # Renovar caché cada 4 horas
+
 # Logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger("Optimizer")
+
+
+# ========== DATA LOADING CON CACHÉ ==========
+
+def get_real_data(
+    symbol: str = 'BTCUSDT',
+    timeframe: str = '5m',
+    days: int = 90,
+    use_cache: bool = True
+) -> Tuple[pd.DataFrame, Dict]:
+    """
+    Obtiene datos reales de Binance con sistema de caché inteligente
+
+    Flujo:
+    1. Si existe caché válido (< 4 horas): cargar del CSV
+    2. Si no existe o está desactualizado: descargar de Binance y cachear
+
+    Args:
+        symbol: Par de trading (ej. 'BTCUSDT')
+        timeframe: Timeframe (ej. '5m')
+        days: Días históricos a cargar
+        use_cache: Si True, usar caché (si está disponible)
+
+    Returns:
+        Tuple (DataFrame con OHLCV, Dict con metadatos)
+    """
+    logger.info("=" * 70)
+    logger.info("DATA LOADER - Real Market Data")
+    logger.info("=" * 70)
+
+    # Metadatos del dataset
+    metadata = {
+        'symbol': symbol,
+        'timeframe': timeframe,
+        'days_requested': days,
+        'source': 'unknown',
+        'load_time': datetime.now().isoformat()
+    }
+
+    # Crear directorio de caché si no existe
+    os.makedirs(CACHE_DIR, exist_ok=True)
+
+    # Verificar si existe caché válido
+    cache_valid = False
+    if use_cache and os.path.exists(CACHE_FILE):
+        # Verificar edad del caché
+        cache_age_seconds = time.time() - os.path.getmtime(CACHE_FILE)
+        cache_age_hours = cache_age_seconds / 3600
+
+        if cache_age_hours < CACHE_MAX_AGE_HOURS:
+            cache_valid = True
+            logger.info(f"\n✅ Cache found and valid (age: {cache_age_hours:.1f} hours)")
+            logger.info(f"   Loading from: {CACHE_FILE}")
+
+            try:
+                df = pd.read_csv(CACHE_FILE)
+                df['timestamp'] = pd.to_datetime(df['timestamp'])
+
+                logger.info(f"   Loaded {len(df)} candles from cache")
+
+                metadata['source'] = 'cache'
+                metadata['cache_age_hours'] = cache_age_hours
+                metadata['data_start'] = df['timestamp'].iloc[0].isoformat()
+                metadata['data_end'] = df['timestamp'].iloc[-1].isoformat()
+
+                return df, metadata
+
+            except Exception as e:
+                logger.warning(f"⚠️  Cache load failed: {e}")
+                logger.info("   Falling back to Binance download...")
+                cache_valid = False
+        else:
+            logger.info(f"\n⏰ Cache expired (age: {cache_age_hours:.1f} hours > {CACHE_MAX_AGE_HOURS} hours)")
+            logger.info("   Downloading fresh data from Binance...")
+
+    if not cache_valid:
+        logger.info("\n📥 Downloading data from Binance...")
+        logger.info(f"   Symbol: {symbol}")
+        logger.info(f"   Timeframe: {timeframe}")
+        logger.info(f"   Period: {days} days")
+        logger.info("   ⚠️  This may take 30-60 seconds depending on network...")
+
+        try:
+            # Importar cliente de Binance
+            from binance.client import Client
+
+            # Crear cliente sin credenciales (solo para datos públicos)
+            client = Client("", "")
+
+            # Calcular fechas
+            end_date = datetime.now()
+            start_date = end_date - timedelta(days=days)
+
+            # Convertir timeframe al formato de Binance
+            interval_map = {
+                '1m': Client.KLINE_INTERVAL_1MINUTE,
+                '3m': Client.KLINE_INTERVAL_3MINUTE,
+                '5m': Client.KLINE_INTERVAL_5MINUTE,
+                '15m': Client.KLINE_INTERVAL_15MINUTE,
+                '30m': Client.KLINE_INTERVAL_30MINUTE,
+                '1h': Client.KLINE_INTERVAL_1HOUR,
+                '2h': Client.KLINE_INTERVAL_2HOUR,
+                '4h': Client.KLINE_INTERVAL_4HOUR,
+            }
+            interval = interval_map.get(timeframe, Client.KLINE_INTERVAL_5MINUTE)
+
+            # Descargar klines
+            klines = client.get_historical_klines(
+                symbol=symbol,
+                interval=interval,
+                start_str=start_date.strftime("%d %b %Y %H:%M:%S"),
+                end_str=end_date.strftime("%d %b %Y %H:%M:%S")
+            )
+
+            logger.info(f"   ✅ Downloaded {len(klines)} candles")
+
+            # Convertir a DataFrame
+            df = pd.DataFrame(klines, columns=[
+                'timestamp', 'open', 'high', 'low', 'close', 'volume',
+                'close_time', 'quote_volume', 'trades', 'taker_buy_base',
+                'taker_buy_quote', 'ignore'
+            ])
+
+            # Limpiar y convertir tipos
+            df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
+            for col in ['open', 'high', 'low', 'close', 'volume']:
+                df[col] = df[col].astype(float)
+
+            # Guardar en caché
+            logger.info(f"   💾 Saving to cache: {CACHE_FILE}")
+            df.to_csv(CACHE_FILE, index=False)
+            logger.info("   ✅ Cache saved successfully")
+
+            metadata['source'] = 'binance_download'
+            metadata['data_start'] = df['timestamp'].iloc[0].isoformat()
+            metadata['data_end'] = df['timestamp'].iloc[-1].isoformat()
+
+            return df, metadata
+
+        except Exception as e:
+            logger.error(f"\n❌ Error downloading from Binance: {e}")
+            logger.warning("   Falling back to synthetic data...")
+
+            # Fallback a datos sintéticos
+            df = generate_synthetic_data(days, timeframe)
+            metadata['source'] = 'synthetic_fallback'
+            metadata['error'] = str(e)
+
+            return df, metadata
+
+    # Esto no debería alcanzarse, pero por seguridad
+    logger.warning("Unexpected state in get_real_data, using synthetic")
+    df = generate_synthetic_data(days, timeframe)
+    metadata['source'] = 'synthetic_unexpected'
+    return df, metadata
 
 
 # ========== FUNCIONES DE OPTIMIZACIÓN ==========
@@ -181,7 +342,7 @@ def generate_synthetic_data(days: int = 30, timeframe: str = '5m') -> pd.DataFra
     return df
 
 
-def run_single_backtest(params: Dict) -> Optional[Dict]:
+def run_single_backtest(params: Dict, shared_df: pd.DataFrame) -> Optional[Dict]:
     """
     Ejecuta un backtest con una configuración específica
 
@@ -189,6 +350,7 @@ def run_single_backtest(params: Dict) -> Optional[Dict]:
 
     Args:
         params: Diccionario con parámetros de configuración
+        shared_df: DataFrame con datos históricos (compartido entre procesos)
 
     Returns:
         Dict con resultados o None si falla
@@ -210,11 +372,8 @@ def run_single_backtest(params: Dict) -> Optional[Dict]:
             vsa_spread_threshold=strategy_params['vsa_spread_threshold']
         )
 
-        # Generar datos sintéticos (reemplazar con datos reales en producción)
-        df = generate_synthetic_data(
-            days=BACKTEST_CONFIG['days_back'],
-            timeframe=BACKTEST_CONFIG['timeframe']
-        )
+        # Usar datos compartidos
+        df = shared_df.copy()
 
         # Crear motor de backtesting
         engine = BacktestEngine(
@@ -286,19 +445,55 @@ def run_single_backtest(params: Dict) -> Optional[Dict]:
         return None
 
 
-def run_optimization(max_workers: Optional[int] = None) -> pd.DataFrame:
+def run_optimization(max_workers: Optional[int] = None, use_real_data: bool = True) -> Tuple[pd.DataFrame, Dict]:
     """
     Ejecuta optimización completa con Grid Search paralelo
 
     Args:
         max_workers: Número de workers (default: CPU count)
+        use_real_data: Si True, usa datos reales de Binance (con caché)
 
     Returns:
-        DataFrame con todos los resultados
+        Tuple (DataFrame con todos los resultados, Dict con metadatos)
     """
     logger.info("=" * 70)
     logger.info("PARAMETER OPTIMIZATION - GRID SEARCH")
     logger.info("=" * 70)
+
+    # ===== CARGAR DATOS =====
+    if use_real_data:
+        logger.info("\n⚠️  USANDO DATOS REALES DE BINANCE")
+        logger.info("   Esto puede tomar más tiempo que con datos sintéticos.")
+        logger.info("   Primera ejecución: ~30-60 segundos para descargar")
+        logger.info("   Ejecuciones posteriores: <1 segundo (usa caché)\n")
+
+        # Cargar datos reales con caché
+        df_market, data_metadata = get_real_data(
+            symbol=BACKTEST_CONFIG['symbol'],
+            timeframe=BACKTEST_CONFIG['timeframe'],
+            days=BACKTEST_CONFIG['days_back'],
+            use_cache=True
+        )
+    else:
+        logger.info("\n⚙️  USANDO DATOS SINTÉTICOS (Testing Mode)")
+        logger.info("   Esto es más rápido pero menos realista.\n")
+
+        df_market = generate_synthetic_data(
+            days=BACKTEST_CONFIG['days_back'],
+            timeframe=BACKTEST_CONFIG['timeframe']
+        )
+        data_metadata = {
+            'source': 'synthetic',
+            'symbol': BACKTEST_CONFIG['symbol'],
+            'timeframe': BACKTEST_CONFIG['timeframe'],
+            'days_requested': BACKTEST_CONFIG['days_back']
+        }
+
+    logger.info(f"\n📊 Dataset Summary:")
+    logger.info(f"   Source: {data_metadata.get('source', 'unknown')}")
+    logger.info(f"   Candles: {len(df_market)}")
+    if 'data_start' in data_metadata and 'data_end' in data_metadata:
+        logger.info(f"   Period: {data_metadata['data_start'][:10]} to {data_metadata['data_end'][:10]}")
 
     # Generar todas las combinaciones de parámetros
     param_names = list(PARAM_GRID.keys())
@@ -307,12 +502,16 @@ def run_optimization(max_workers: Optional[int] = None) -> pd.DataFrame:
     combinations = list(product(*param_values))
     total_combinations = len(combinations)
 
-    logger.info(f"\nParameter Grid:")
+    logger.info(f"\n📋 Parameter Grid:")
     for name, values in PARAM_GRID.items():
         logger.info(f"  {name}: {values}")
 
     logger.info(f"\nTotal combinations to test: {total_combinations}")
-    logger.info(f"Estimated time: ~{total_combinations * 2 / (max_workers or os.cpu_count())} seconds\n")
+
+    # Estimar tiempo según fuente de datos
+    avg_time_per_test = 3 if use_real_data else 1
+    estimated_time = (total_combinations * avg_time_per_test) / (max_workers or os.cpu_count())
+    logger.info(f"Estimated time: ~{estimated_time:.0f} seconds ({estimated_time/60:.1f} minutes)\n")
 
     # Crear directorio de salida
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -335,8 +534,8 @@ def run_optimization(max_workers: Optional[int] = None) -> pd.DataFrame:
     logger.info(f"Using {max_workers or os.cpu_count()} workers\n")
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
-        # Submit todas las tareas
-        futures = {executor.submit(run_single_backtest, task): task for task in tasks}
+        # Submit todas las tareas (pasando df_market a cada una)
+        futures = {executor.submit(run_single_backtest, task, df_market): task for task in tasks}
 
         # Procesar resultados conforme completan
         completed = 0
@@ -369,15 +568,16 @@ def run_optimization(max_workers: Optional[int] = None) -> pd.DataFrame:
 
     logger.info(f"\n✅ Optimization complete! Valid results: {len(df_results)}/{total_combinations}")
 
-    return df_results
+    return df_results, data_metadata
 
 
-def save_results(df_results: pd.DataFrame):
+def save_results(df_results: pd.DataFrame, data_metadata: Dict):
     """
     Guarda resultados en CSV y mejor configuración en JSON
 
     Args:
         df_results: DataFrame con resultados ordenados
+        data_metadata: Metadatos del dataset usado
     """
     if df_results.empty:
         logger.warning("No results to save!")
@@ -393,6 +593,7 @@ def save_results(df_results: pd.DataFrame):
     best_config = {
         'optimization_date': datetime.now().isoformat(),
         'quality_score': float(best_result['quality_score']),
+        'dataset': data_metadata,  # Agregar metadatos del dataset
         'performance': {
             'total_return_pct': float(best_result['total_return_pct']),
             'win_rate': float(best_result['win_rate']),
@@ -481,21 +682,25 @@ def main():
 
     logger.info("🚀 Starting Parameter Optimization System\n")
 
-    # Ejecutar optimización
-    df_results = run_optimization(max_workers=None)  # None = usar todos los cores
+    # Ejecutar optimización con datos reales
+    df_results, data_metadata = run_optimization(
+        max_workers=None,  # None = usar todos los cores
+        use_real_data=True  # True = datos reales de Binance (con caché)
+    )
 
     if df_results.empty:
         logger.error("❌ Optimization failed! No valid results.")
         return 1
 
     # Guardar resultados
-    save_results(df_results)
+    save_results(df_results, data_metadata)
 
     # Mostrar top resultados
     print_top_results(df_results, top_n=5)
 
     logger.info("\n✅ Optimization completed successfully!")
     logger.info(f"📁 Results saved to: {OUTPUT_DIR}/")
+    logger.info(f"📊 Dataset: {data_metadata.get('source', 'unknown')}")
 
     return 0
 
