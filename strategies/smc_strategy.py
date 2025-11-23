@@ -51,7 +51,9 @@ class SMCStrategy(BaseStrategy):
         sl_atr_multiplier: float = 1.5,
         # Parámetros VSA (para optimización)
         vsa_vol_threshold: float = 2.0,
-        vsa_spread_threshold: float = 0.8
+        vsa_spread_threshold: float = 0.8,
+        # Filtro de tendencia EMA 200 (Hard Filter)
+        use_trend_filter: bool = True
     ):
         """
         Args:
@@ -63,10 +65,11 @@ class SMCStrategy(BaseStrategy):
             sl_atr_multiplier: Multiplicador de ATR para Stop Loss
             vsa_vol_threshold: Umbral de volumen relativo para VSA
             vsa_spread_threshold: Umbral de spread relativo para VSA
+            use_trend_filter: Habilitar filtro de tendencia EMA 200 (Hard Filter anti-overtrading)
         """
         # Calcular mínimo de barras requeridas
-        # Necesitamos al menos: swing_length * 2 + buffer
-        min_bars = max(50, swing_length * 3)
+        # Necesitamos al menos: 200 para EMA 200 + swing_length * 2 + buffer
+        min_bars = max(220, swing_length * 3)
 
         super().__init__(name='SMC', min_bars_required=min_bars)
 
@@ -74,6 +77,7 @@ class SMCStrategy(BaseStrategy):
         self.fvg_threshold = fvg_threshold
         self.enable_vsa = enable_vsa
         self.enable_kaufman_filter = enable_kaufman_filter
+        self.use_trend_filter = use_trend_filter
 
         # Parámetros de optimización
         self.risk_reward_ratio = risk_reward_ratio
@@ -91,6 +95,12 @@ class SMCStrategy(BaseStrategy):
         else:
             self.vsa_analyzer = None
             self.logger.info("VSA validation disabled")
+
+        # Log del filtro de tendencia EMA 200
+        if self.use_trend_filter:
+            self.logger.info("EMA 200 Trend Filter enabled (Hard Filter anti-overtrading)")
+        else:
+            self.logger.info("EMA 200 Trend Filter disabled")
 
         # Estado de análisis para GUI (exportación de metadatos)
         self.last_analysis_state = {
@@ -172,6 +182,36 @@ class SMCStrategy(BaseStrategy):
             # Confianza base
             base_confidence = len(valid_smc_signals) / 3.0 * 100
             all_reasons = structure_reasons + ob_reasons + fvg_reasons
+
+            # 2.5. HARD FILTER: EMA 200 Trend Filter (Anti-overtrading)
+            if self.use_trend_filter:
+                # Calcular EMA 200
+                closes_series = pd.Series(closes)
+                ema_200 = closes_series.ewm(span=200, adjust=False).mean().iloc[-1]
+                current_price = closes[-1]
+
+                # Aplicar filtro de tendencia estricto
+                if smc_signal == 1:  # LONG
+                    if current_price < ema_200:
+                        return StrategySignal(
+                            name=self.name,
+                            signal=0,
+                            confidence=0.0,
+                            reasons=[f"EMA 200 Filter: Price {current_price:.2f} below EMA {ema_200:.2f} - LONG rejected"]
+                        )
+                    else:
+                        all_reasons.append(f"EMA 200: Price above trend ({current_price:.2f} > {ema_200:.2f})")
+
+                elif smc_signal == -1:  # SHORT
+                    if current_price > ema_200:
+                        return StrategySignal(
+                            name=self.name,
+                            signal=0,
+                            confidence=0.0,
+                            reasons=[f"EMA 200 Filter: Price {current_price:.2f} above EMA {ema_200:.2f} - SHORT rejected"]
+                        )
+                    else:
+                        all_reasons.append(f"EMA 200: Price below trend ({current_price:.2f} < {ema_200:.2f})")
 
             # 3. CAPA WYCKOFF (Validación VSA)
             vsa_valid = True
