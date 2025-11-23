@@ -10,6 +10,7 @@ Mejoras sobre Config original:
 """
 
 import os
+import json
 import logging
 from typing import Optional
 from enum import Enum
@@ -276,6 +277,89 @@ class ConfigLoader:
             'LOG_DIR': self.logs_dir,
             'DATA_DIR': self.data_dir
         }
+
+
+# ========== OPTIMIZED PARAMETERS LOADER ==========
+
+def load_optimized_params(params_file: str = "optimization_results/best_params.json") -> Optional[dict]:
+    """
+    Carga parámetros optimizados desde archivo JSON
+
+    Este archivo es generado por run_optimization.py
+
+    Args:
+        params_file: Ruta al archivo de parámetros optimizados
+
+    Returns:
+        Dict con parámetros optimizados o None si no existe
+
+    Example:
+        params = load_optimized_params()
+        if params:
+            strategy = SMCStrategy(**params['parameters'])
+    """
+    if not os.path.exists(params_file):
+        logging.getLogger("ConfigLoader").debug(f"No optimized parameters found at {params_file}")
+        return None
+
+    try:
+        with open(params_file, 'r') as f:
+            data = json.load(f)
+
+        logging.getLogger("ConfigLoader").info(f"✅ Loaded optimized parameters from {params_file}")
+        logging.getLogger("ConfigLoader").info(f"   Quality Score: {data.get('quality_score', 'N/A')}")
+        logging.getLogger("ConfigLoader").info(f"   Optimization Date: {data.get('optimization_date', 'N/A')}")
+
+        return data
+
+    except Exception as e:
+        logging.getLogger("ConfigLoader").error(f"❌ Error loading optimized parameters: {e}")
+        return None
+
+
+def get_strategy_params(use_optimized: bool = True) -> dict:
+    """
+    Obtiene parámetros de estrategia (optimizados o por defecto)
+
+    Args:
+        use_optimized: Si True, intenta cargar parámetros optimizados
+
+    Returns:
+        Dict con parámetros de estrategia
+
+    Example:
+        params = get_strategy_params(use_optimized=True)
+        strategy = SMCStrategy(**params)
+    """
+    # Parámetros por defecto
+    default_params = {
+        'swing_length': 10,
+        'fvg_threshold': 0.001,
+        'enable_vsa': True,
+        'enable_kaufman_filter': True,
+        'risk_reward_ratio': 2.0,
+        'sl_atr_multiplier': 1.5,
+        'vsa_vol_threshold': 2.0,
+        'vsa_spread_threshold': 0.8
+    }
+
+    if not use_optimized:
+        return default_params
+
+    # Intentar cargar optimizados
+    optimized = load_optimized_params()
+
+    if optimized and 'parameters' in optimized:
+        # Merge: optimizados sobrescriben defaults
+        params = default_params.copy()
+        params.update(optimized['parameters'])
+
+        logging.getLogger("ConfigLoader").info("🎯 Using optimized parameters")
+        return params
+
+    else:
+        logging.getLogger("ConfigLoader").info("⚙️  Using default parameters (no optimization found)")
+        return default_params
 
 
 # Función helper para cargar configuración

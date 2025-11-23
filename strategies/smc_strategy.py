@@ -45,7 +45,13 @@ class SMCStrategy(BaseStrategy):
         swing_length: int = 10,
         fvg_threshold: float = 0.001,
         enable_vsa: bool = True,
-        enable_kaufman_filter: bool = True
+        enable_kaufman_filter: bool = True,
+        # Parámetros de riesgo (para optimización)
+        risk_reward_ratio: float = 2.0,
+        sl_atr_multiplier: float = 1.5,
+        # Parámetros VSA (para optimización)
+        vsa_vol_threshold: float = 2.0,
+        vsa_spread_threshold: float = 0.8
     ):
         """
         Args:
@@ -53,6 +59,10 @@ class SMCStrategy(BaseStrategy):
             fvg_threshold: Umbral mínimo para FVG (% del precio)
             enable_vsa: Habilitar validación VSA (Wyckoff)
             enable_kaufman_filter: Habilitar filtro de eficiencia Kaufman
+            risk_reward_ratio: Ratio riesgo/recompensa objetivo
+            sl_atr_multiplier: Multiplicador de ATR para Stop Loss
+            vsa_vol_threshold: Umbral de volumen relativo para VSA
+            vsa_spread_threshold: Umbral de spread relativo para VSA
         """
         # Calcular mínimo de barras requeridas
         # Necesitamos al menos: swing_length * 2 + buffer
@@ -65,10 +75,19 @@ class SMCStrategy(BaseStrategy):
         self.enable_vsa = enable_vsa
         self.enable_kaufman_filter = enable_kaufman_filter
 
-        # Inicializar VSA analyzer
+        # Parámetros de optimización
+        self.risk_reward_ratio = risk_reward_ratio
+        self.sl_atr_multiplier = sl_atr_multiplier
+        self.vsa_vol_threshold = vsa_vol_threshold
+        self.vsa_spread_threshold = vsa_spread_threshold
+
+        # Inicializar VSA analyzer con parámetros personalizados
         if self.enable_vsa:
-            self.vsa_analyzer = VolumeSpreadAnalysis()
-            self.logger.info("VSA validation enabled")
+            self.vsa_analyzer = VolumeSpreadAnalysis(
+                high_volume_threshold=self.vsa_vol_threshold,
+                narrow_spread_threshold=self.vsa_spread_threshold
+            )
+            self.logger.info(f"VSA validation enabled (vol={self.vsa_vol_threshold}, spread={self.vsa_spread_threshold})")
         else:
             self.vsa_analyzer = None
             self.logger.info("VSA validation disabled")
