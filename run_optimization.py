@@ -57,7 +57,7 @@ PARAM_GRID = {
 BACKTEST_CONFIG = {
     'symbol': 'BTCUSDT',
     'timeframe': '5m',
-    'days_back': 30,  # Últimos 30 días
+    'days_back': 7,  # <--- MODIFICADO: Reducido de 30 a 7 para evitar freeze
     'initial_capital': 10000.0
 }
 
