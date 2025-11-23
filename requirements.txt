@@ -1,0 +1,47 @@
+# Trading System Requirements
+
+# ==========================================
+# Binance API - CRITICO: Solo python-binance
+# ==========================================
+# Este sistema requiere EXCLUSIVAMENTE python-binance==1.0.19
+#
+# WARNING: NO INSTALAR binance-connector
+#   - binance-connector expone un modulo 'binance' que shadow python-binance
+#   - Ambos paquetes no pueden coexistir (namespace collision)
+#   - ThreadedWebsocketManager solo esta disponible en python-binance
+#   - binance_bot_2.py aborta con ImportError descriptivo si detecta conflicto
+#
+# Si ya tienes binance-connector instalado:
+#   pip uninstall binance-connector binance
+#   pip install python-binance==1.0.19
+#
+python-binance==1.0.19
+
+# Data Processing
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Technical Analysis
+TA-Lib>=0.4.28
+
+# Scientific Computing
+scipy>=1.11.0
+
+# GUI (for future integration)
+tkinter-tooltip>=0.3.0
+
+# Logging and Monitoring
+python-json-logger>=2.0.7
+
+# Utilities
+python-dotenv>=1.0.0
+schedule>=1.2.0
+
+# HTTP Requests (for alerts and API integrations)
+requests>=2.31.0
+
+# Optional: Telegram/Discord alerts (uncomment if needed)
+# python-telegram-bot>=20.0
+# discord.py>=2.3.0
+
+# Email alerts use built-in smtplib (no extra package needed)
