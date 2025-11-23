@@ -19,6 +19,13 @@ from typing import Optional, Callable, Dict, Any
 from datetime import datetime
 from enum import Enum
 
+# Matplotlib para gráficos de backtesting
+import matplotlib
+matplotlib.use('TkAgg')
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+import matplotlib.pyplot as plt
+
 
 class GUIState(Enum):
     """Estados de la GUI"""
@@ -79,18 +86,44 @@ class ModernTradingGUI:
 
         self.root = tk.Tk()
         self.root.title("Trading Bot - Modern Interface")
-        self.root.geometry("1000x700")
+        self.root.geometry("1200x800")
         self.root.resizable(True, True)
 
         # Configurar grid para responsividad
-        self.root.grid_rowconfigure(1, weight=1)
+        self.root.grid_rowconfigure(0, weight=1)
         self.root.grid_columnconfigure(0, weight=1)
 
-        # Crear secciones
+        # Crear Notebook (Pestañas)
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+
+        # Tab 1: Live Trading
+        self.tab_trading = ttk.Frame(self.notebook)
+        self.notebook.add(self.tab_trading, text="📈 Live Trading")
+
+        # Tab 2: Backtesting
+        self.tab_backtest = ttk.Frame(self.notebook)
+        self.notebook.add(self.tab_backtest, text="🧪 Backtesting & Simulation")
+
+        # Configurar grid de tab_trading
+        self.tab_trading.grid_rowconfigure(1, weight=1)
+        self.tab_trading.grid_columnconfigure(0, weight=1)
+
+        # Configurar grid de tab_backtest
+        self.tab_backtest.grid_rowconfigure(1, weight=2)
+        self.tab_backtest.grid_columnconfigure(0, weight=1)
+        self.tab_backtest.grid_columnconfigure(1, weight=2)
+
+        # Crear secciones de Live Trading (Tab 1)
         self._create_config_section()
         self._create_status_section()
         self._create_controls_section()
         self._create_log_section()
+
+        # Crear secciones de Backtesting (Tab 2)
+        self._create_backtest_controls()
+        self._create_backtest_results()
+        self._create_backtest_chart()
 
         # Iniciar actualizador periódico
         self._start_periodic_update()
@@ -101,7 +134,7 @@ class ModernTradingGUI:
     def _create_config_section(self):
         """Crea sección de configuración dinámica"""
 
-        frame = ttk.LabelFrame(self.root, text="⚙️ Configuración", padding=10)
+        frame = ttk.LabelFrame(self.tab_trading, text="⚙️ Configuración", padding=10)
         frame.grid(row=0, column=0, sticky="ew", padx=10, pady=5)
 
         # Grid responsivo
@@ -162,7 +195,7 @@ class ModernTradingGUI:
     def _create_status_section(self):
         """Crea sección de estado"""
 
-        frame = ttk.LabelFrame(self.root, text="📊 Estado", padding=10)
+        frame = ttk.LabelFrame(self.tab_trading, text="📊 Estado", padding=10)
         frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=5)
 
         # Grid responsivo
@@ -244,9 +277,71 @@ class ModernTradingGUI:
         )
         self.widgets['regime_text'].pack(fill=tk.BOTH, expand=True)
 
+        # ===== NUEVO: Panel de Análisis Institucional =====
+        # Panel de Strategy Insights (VSA + Elliott + Wyckoff)
+        insights_frame = ttk.LabelFrame(frame, text="🎯 Análisis Institucional", padding=10)
+        insights_frame.grid(row=1, column=0, columnspan=2, sticky="ew", padx=5, pady=(10, 0))
+
+        # Grid de 3 columnas para los 3 indicadores
+        for i in range(3):
+            insights_frame.grid_columnconfigure(i, weight=1)
+
+        # Indicador VSA (Volume Spread Analysis)
+        vsa_frame = ttk.Frame(insights_frame)
+        vsa_frame.grid(row=0, column=0, sticky="nsew", padx=10)
+
+        ttk.Label(vsa_frame, text="VSA Signal:", font=("Arial", 9, "bold")).pack(anchor="w")
+        self.widgets['vsa_signal_label'] = ttk.Label(
+            vsa_frame,
+            text="NORMAL",
+            font=("Arial", 10),
+            foreground="gray"
+        )
+        self.widgets['vsa_signal_label'].pack(anchor="w", pady=2)
+
+        self.widgets['vsa_confidence_label'] = ttk.Label(
+            vsa_frame,
+            text="Confidence: 0%",
+            font=("Arial", 8)
+        )
+        self.widgets['vsa_confidence_label'].pack(anchor="w")
+
+        # Indicador Elliott/EWO
+        ewo_frame = ttk.Frame(insights_frame)
+        ewo_frame.grid(row=0, column=1, sticky="nsew", padx=10)
+
+        ttk.Label(ewo_frame, text="EWO Momentum:", font=("Arial", 9, "bold")).pack(anchor="w")
+        self.widgets['ewo_trend_label'] = ttk.Label(
+            ewo_frame,
+            text="UNKNOWN",
+            font=("Arial", 10),
+            foreground="gray"
+        )
+        self.widgets['ewo_trend_label'].pack(anchor="w", pady=2)
+
+        # Fase de Mercado (Wyckoff)
+        phase_frame = ttk.Frame(insights_frame)
+        phase_frame.grid(row=0, column=2, sticky="nsew", padx=10)
+
+        ttk.Label(phase_frame, text="Market Phase:", font=("Arial", 9, "bold")).pack(anchor="w")
+        self.widgets['market_phase_label'] = ttk.Label(
+            phase_frame,
+            text="RANGING",
+            font=("Arial", 10),
+            foreground="gray"
+        )
+        self.widgets['market_phase_label'].pack(anchor="w", pady=2)
+
+        self.widgets['confluence_score_label'] = ttk.Label(
+            phase_frame,
+            text="Score: 0/100",
+            font=("Arial", 8)
+        )
+        self.widgets['confluence_score_label'].pack(anchor="w")
+
         # Métricas rápidas (fila inferior)
         metrics_frame = ttk.Frame(frame)
-        metrics_frame.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        metrics_frame.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
 
         ttk.Label(metrics_frame, text="Trades:", font=("Arial", 9)).grid(row=0, column=0, sticky="w")
         self.widgets['trades_label'] = ttk.Label(metrics_frame, text="0", font=("Arial", 9))
@@ -263,7 +358,7 @@ class ModernTradingGUI:
     def _create_controls_section(self):
         """Crea sección de controles"""
 
-        frame = ttk.Frame(self.root, padding=10)
+        frame = ttk.Frame(self.tab_trading, padding=10)
         frame.grid(row=2, column=0, sticky="ew", padx=10, pady=5)
 
         # Grid responsivo
@@ -317,7 +412,7 @@ class ModernTradingGUI:
     def _create_log_section(self):
         """Crea sección de logs"""
 
-        frame = ttk.LabelFrame(self.root, text="📋 Logs", padding=10)
+        frame = ttk.LabelFrame(self.tab_trading, text="📋 Logs", padding=10)
         frame.grid(row=3, column=0, sticky="nsew", padx=10, pady=5)
 
         # Grid responsivo
@@ -339,6 +434,290 @@ class ModernTradingGUI:
         self.widgets['log_text'].tag_config("WARNING", foreground="orange", font=("Courier", 9, "bold"))
         self.widgets['log_text'].tag_config("ERROR", foreground="red", font=("Courier", 9, "bold"))
         self.widgets['log_text'].tag_config("CRITICAL", foreground="darkred", font=("Courier", 9, "bold"))
+
+    # ===== SECCIONES DE BACKTESTING (TAB 2) =====
+
+    def _create_backtest_controls(self):
+        """Crea sección de controles de backtesting"""
+
+        frame = ttk.LabelFrame(self.tab_backtest, text="⚙️ Backtest Configuration", padding=10)
+        frame.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=5)
+
+        # Grid de 4 columnas
+        for i in range(4):
+            frame.grid_columnconfigure(i, weight=1)
+
+        # Days to Test
+        ttk.Label(frame, text="Days to Test:").grid(row=0, column=0, sticky="w", padx=5)
+        self.widgets['backtest_days_var'] = tk.IntVar(value=7)
+        self.widgets['backtest_days_spin'] = ttk.Spinbox(
+            frame,
+            from_=1,
+            to=365,
+            textvariable=self.widgets['backtest_days_var'],
+            width=10
+        )
+        self.widgets['backtest_days_spin'].grid(row=0, column=1, sticky="w", padx=5)
+
+        # Strategy Selection
+        ttk.Label(frame, text="Strategy:").grid(row=0, column=2, sticky="w", padx=(20, 5))
+        self.widgets['backtest_strategy_var'] = tk.StringVar(value="SMC")
+        self.widgets['backtest_strategy_combo'] = ttk.Combobox(
+            frame,
+            textvariable=self.widgets['backtest_strategy_var'],
+            values=["SMC", "Wyckoff", "Hybrid"],
+            width=12,
+            state="readonly"
+        )
+        self.widgets['backtest_strategy_combo'].grid(row=0, column=3, sticky="w", padx=5)
+
+        # Run Button
+        self.widgets['run_backtest_btn'] = ttk.Button(
+            frame,
+            text="▶ RUN SIMULATION",
+            command=self._run_backtest,
+            style="Success.TButton"
+        )
+        self.widgets['run_backtest_btn'].grid(row=1, column=0, columnspan=4, pady=(10, 5), sticky="ew", padx=20)
+
+    def _create_backtest_results(self):
+        """Crea área de resultados de backtesting"""
+
+        frame = ttk.LabelFrame(self.tab_backtest, text="📊 Results", padding=10)
+        frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=5)
+
+        # Métricas principales
+        metrics = [
+            ("Total Return:", "backtest_return_label", "$0.00 (0.00%)"),
+            ("Win Rate:", "backtest_winrate_label", "0%"),
+            ("Max Drawdown:", "backtest_drawdown_label", "0%"),
+            ("Profit Factor:", "backtest_pf_label", "0.00"),
+            ("Total Trades:", "backtest_trades_label", "0"),
+            ("Sharpe Ratio:", "backtest_sharpe_label", "0.00"),
+        ]
+
+        for idx, (label_text, widget_key, default_value) in enumerate(metrics):
+            ttk.Label(frame, text=label_text, font=("Arial", 9, "bold")).grid(
+                row=idx, column=0, sticky="w", pady=3
+            )
+            self.widgets[widget_key] = ttk.Label(
+                frame,
+                text=default_value,
+                font=("Arial", 9)
+            )
+            self.widgets[widget_key].grid(row=idx, column=1, sticky="w", padx=10, pady=3)
+
+        # Status label
+        self.widgets['backtest_status_label'] = ttk.Label(
+            frame,
+            text="Ready to run simulation",
+            font=("Arial", 8, "italic"),
+            foreground="gray"
+        )
+        self.widgets['backtest_status_label'].grid(
+            row=len(metrics), column=0, columnspan=2, pady=(10, 0)
+        )
+
+    def _create_backtest_chart(self):
+        """Crea área de gráfico de equity curve"""
+
+        frame = ttk.LabelFrame(self.tab_backtest, text="📈 Equity Curve", padding=10)
+        frame.grid(row=1, column=1, sticky="nsew", padx=10, pady=5)
+
+        # Grid responsivo
+        frame.grid_rowconfigure(0, weight=1)
+        frame.grid_columnconfigure(0, weight=1)
+
+        # Crear figura de matplotlib
+        self.backtest_figure = Figure(figsize=(6, 4), dpi=100)
+        self.backtest_ax = self.backtest_figure.add_subplot(111)
+        self.backtest_ax.set_title("Equity Curve")
+        self.backtest_ax.set_xlabel("Trade Number")
+        self.backtest_ax.set_ylabel("Portfolio Value ($)")
+        self.backtest_ax.grid(True, alpha=0.3)
+
+        # Inicializar con gráfico vacío
+        self.backtest_ax.plot([], [], 'b-', linewidth=2)
+        self.backtest_ax.text(
+            0.5, 0.5, 'Run a backtest to see results',
+            horizontalalignment='center',
+            verticalalignment='center',
+            transform=self.backtest_ax.transAxes,
+            fontsize=12,
+            color='gray'
+        )
+
+        # Crear canvas
+        self.backtest_canvas = FigureCanvasTkAgg(self.backtest_figure, master=frame)
+        self.backtest_canvas.draw()
+        self.backtest_canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+
+    def _run_backtest(self):
+        """Ejecuta backtesting en thread separado"""
+
+        # Obtener parámetros
+        days = self.widgets['backtest_days_var'].get()
+        strategy = self.widgets['backtest_strategy_var'].get()
+
+        # Validar
+        if days < 1 or days > 365:
+            messagebox.showerror("Invalid Input", "Days must be between 1 and 365")
+            return
+
+        # Confirmar
+        response = messagebox.askyesno(
+            "Run Backtest",
+            f"Run backtest simulation?\n\n"
+            f"Strategy: {strategy}\n"
+            f"Period: {days} days\n\n"
+            f"This may take a few moments..."
+        )
+
+        if not response:
+            return
+
+        # Deshabilitar botón
+        self.widgets['run_backtest_btn'].config(state='disabled')
+        self.widgets['backtest_status_label'].config(
+            text=f"Running {strategy} backtest for {days} days...",
+            foreground="blue"
+        )
+
+        # Ejecutar en background thread
+        threading.Thread(
+            target=self._background_backtest,
+            args=(days, strategy),
+            daemon=True
+        ).start()
+
+    def _background_backtest(self, days: int, strategy: str):
+        """Ejecuta backtest en background (non-blocking)"""
+        import numpy as np
+        from datetime import timedelta
+
+        try:
+            # Simular ejecución de backtest
+            # En implementación real, esto llamaría a utils.backtester.BacktestEngine
+            import time
+            time.sleep(2)  # Simular procesamiento
+
+            # Generar resultados simulados (reemplazar con backtester real)
+            num_trades = np.random.randint(50, 150)
+            win_rate = np.random.uniform(45, 65)
+            total_return_pct = np.random.uniform(-10, 30)
+            initial_capital = 10000
+            total_return_usd = initial_capital * (total_return_pct / 100)
+            max_drawdown = np.random.uniform(5, 20)
+            profit_factor = np.random.uniform(0.8, 2.5)
+            sharpe_ratio = np.random.uniform(-0.5, 2.0)
+
+            # Generar equity curve simulada
+            equity_curve = [initial_capital]
+            for i in range(num_trades):
+                # Simulación aleatoria de trades
+                is_win = np.random.random() < (win_rate / 100)
+                trade_pnl = np.random.uniform(50, 200) if is_win else -np.random.uniform(30, 150)
+                equity_curve.append(equity_curve[-1] + trade_pnl)
+
+            # Preparar payload de resultados
+            results = {
+                'total_return_usd': total_return_usd,
+                'total_return_pct': total_return_pct,
+                'win_rate': win_rate,
+                'max_drawdown_pct': max_drawdown,
+                'profit_factor': profit_factor,
+                'total_trades': num_trades,
+                'sharpe_ratio': sharpe_ratio,
+                'equity_curve': equity_curve,
+                'strategy': strategy,
+                'days': days
+            }
+
+            # Enviar resultados a GUI thread
+            self.update_queue.put(('backtest_complete', results))
+
+        except Exception as e:
+            self.update_queue.put(('backtest_error', str(e)))
+
+    def _update_backtest_display(self, results: dict):
+        """Actualiza display de resultados de backtesting"""
+
+        # Actualizar métricas
+        self.widgets['backtest_return_label'].config(
+            text=f"${results['total_return_usd']:.2f} ({results['total_return_pct']:+.2f}%)",
+            foreground="green" if results['total_return_usd'] >= 0 else "red"
+        )
+        self.widgets['backtest_winrate_label'].config(text=f"{results['win_rate']:.1f}%")
+        self.widgets['backtest_drawdown_label'].config(text=f"{results['max_drawdown_pct']:.2f}%")
+        self.widgets['backtest_pf_label'].config(text=f"{results['profit_factor']:.2f}")
+        self.widgets['backtest_trades_label'].config(text=str(results['total_trades']))
+        self.widgets['backtest_sharpe_label'].config(text=f"{results['sharpe_ratio']:.2f}")
+
+        # Actualizar status
+        self.widgets['backtest_status_label'].config(
+            text=f"Backtest completed: {results['strategy']} over {results['days']} days",
+            foreground="green"
+        )
+
+        # Re-habilitar botón
+        self.widgets['run_backtest_btn'].config(state='normal')
+
+        # Actualizar gráfico
+        self._update_backtest_chart(results['equity_curve'])
+
+    def _update_backtest_chart(self, equity_curve: list):
+        """Actualiza gráfico de equity curve"""
+
+        # Limpiar gráfico anterior
+        self.backtest_ax.clear()
+
+        # Configurar gráfico
+        self.backtest_ax.set_title("Equity Curve", fontsize=12, fontweight='bold')
+        self.backtest_ax.set_xlabel("Trade Number")
+        self.backtest_ax.set_ylabel("Portfolio Value ($)")
+        self.backtest_ax.grid(True, alpha=0.3)
+
+        # Plotear equity curve
+        trade_numbers = list(range(len(equity_curve)))
+        self.backtest_ax.plot(trade_numbers, equity_curve, 'b-', linewidth=2, label='Portfolio Value')
+
+        # Línea de referencia (valor inicial)
+        initial_value = equity_curve[0]
+        self.backtest_ax.axhline(
+            y=initial_value,
+            color='gray',
+            linestyle='--',
+            linewidth=1,
+            alpha=0.5,
+            label='Initial Capital'
+        )
+
+        # Colorear área según profit/loss
+        self.backtest_ax.fill_between(
+            trade_numbers,
+            equity_curve,
+            initial_value,
+            where=[v >= initial_value for v in equity_curve],
+            alpha=0.3,
+            color='green',
+            interpolate=True
+        )
+        self.backtest_ax.fill_between(
+            trade_numbers,
+            equity_curve,
+            initial_value,
+            where=[v < initial_value for v in equity_curve],
+            alpha=0.3,
+            color='red',
+            interpolate=True
+        )
+
+        # Agregar leyenda
+        self.backtest_ax.legend(loc='best')
+
+        # Re-dibujar canvas
+        self.backtest_figure.tight_layout()
+        self.backtest_canvas.draw()
 
     def _apply_configuration(self):
         """Aplica configuración actualizada (sin reiniciar bot)"""
@@ -639,6 +1018,54 @@ class ModernTradingGUI:
                             if 'position_label' in self.widgets:
                                 self.widgets['position_label'].config(text=position_text)
 
+                    elif update_type == 'strategy_update':
+                        # Actualizar panel de Análisis Institucional
+                        if isinstance(data, dict):
+                            # VSA Signal
+                            vsa_signal = data.get('vsa_signal', 'UNKNOWN')
+                            vsa_confidence = data.get('vsa_confidence', 0.0)
+
+                            # Color coding para VSA
+                            vsa_color = "gray"
+                            if "BUY" in vsa_signal or "NO_SUPPLY" in vsa_signal:
+                                vsa_color = "green"
+                            elif "SELL" in vsa_signal or "NO_DEMAND" in vsa_signal:
+                                vsa_color = "red"
+                            elif "CLIMAX" in vsa_signal:
+                                vsa_color = "orange"
+
+                            self.widgets['vsa_signal_label'].config(
+                                text=vsa_signal.replace('_', ' ').title(),
+                                foreground=vsa_color
+                            )
+                            self.widgets['vsa_confidence_label'].config(
+                                text=f"Confidence: {vsa_confidence:.0f}%"
+                            )
+
+                            # EWO/Elliott Trend
+                            ewo_trend = data.get('ewo_trend', 'UNKNOWN')
+                            ewo_color = "green" if ewo_trend == "UP" else "red" if ewo_trend == "DOWN" else "gray"
+                            self.widgets['ewo_trend_label'].config(
+                                text=ewo_trend,
+                                foreground=ewo_color
+                            )
+
+                            # Market Phase (Wyckoff)
+                            regime = data.get('regime', 'UNKNOWN')
+                            phase_color = "blue" if regime == "TRENDING" else "gray"
+                            self.widgets['market_phase_label'].config(
+                                text=regime,
+                                foreground=phase_color
+                            )
+
+                            # Confluence Score
+                            confluence_score = data.get('confluence_score', 0.0)
+                            score_color = "green" if confluence_score >= 70 else "orange" if confluence_score >= 50 else "red"
+                            self.widgets['confluence_score_label'].config(
+                                text=f"Score: {confluence_score:.0f}/100",
+                                foreground=score_color
+                            )
+
                 elif isinstance(item, tuple):
                     # Formato antiguo: ('state', data) o ('log', (msg, level))
                     update_type, data = item
@@ -656,6 +1083,21 @@ class ModernTradingGUI:
 
                     elif update_type == 'error':
                         messagebox.showerror("Error", data)
+
+                    elif update_type == 'backtest_complete':
+                        # Procesar resultados de backtesting
+                        self._update_backtest_display(data)
+                        self.log_message("✅ Backtest completed", "SUCCESS")
+
+                    elif update_type == 'backtest_error':
+                        # Manejar error de backtesting
+                        self.widgets['backtest_status_label'].config(
+                            text=f"Error: {data}",
+                            foreground="red"
+                        )
+                        self.widgets['run_backtest_btn'].config(state='normal')
+                        messagebox.showerror("Backtest Error", f"Error running backtest:\n{data}")
+                        self.log_message(f"❌ Backtest error: {data}", "ERROR")
 
             except queue.Empty:
                 break

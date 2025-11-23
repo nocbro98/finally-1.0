@@ -154,6 +154,24 @@ def create_bot_patches(original_class, ui_queue: Optional[Queue] = None):
                 self.ui_queue.put(status_payload)
                 self.ui_queue.put(balance_payload)
 
+                # Payload 4: Metadatos de Estrategia (VSA, Elliott, Wyckoff)
+                # Leer estado de análisis desde la estrategia
+                if hasattr(self, 'strategy') and hasattr(self.strategy, 'last_analysis_state'):
+                    strategy_state = self.strategy.last_analysis_state
+
+                    strategy_payload = {
+                        'type': 'strategy_update',
+                        'data': {
+                            'vsa_signal': strategy_state.get('vsa_signal', 'UNKNOWN'),
+                            'vsa_confidence': strategy_state.get('vsa_confidence', 0.0),
+                            'ewo_trend': strategy_state.get('ewo_trend', 'UNKNOWN'),
+                            'regime': strategy_state.get('regime', 'UNKNOWN'),
+                            'confluence_score': strategy_state.get('confluence_score', 0.0),
+                            'timestamp': strategy_state.get('timestamp')
+                        }
+                    }
+                    self.ui_queue.put(strategy_payload)
+
             except Exception as e:
                 # Silent Catch: No queremos que un error de UI detenga el hilo de Trading
                 print(f"WARNING: Fallo en serialización de estado a GUI: {str(e)}")

@@ -73,6 +73,16 @@ class SMCStrategy(BaseStrategy):
             self.vsa_analyzer = None
             self.logger.info("VSA validation disabled")
 
+        # Estado de análisis para GUI (exportación de metadatos)
+        self.last_analysis_state = {
+            "vsa_signal": "NORMAL",
+            "vsa_confidence": 0.0,
+            "ewo_trend": "UNKNOWN",
+            "regime": "RANGING",
+            "confluence_score": 0.0,
+            "timestamp": None
+        }
+
         self.logger.info(
             f"SMC Strategy initialized: "
             f"swing_length={swing_length}, "
@@ -203,6 +213,18 @@ class SMCStrategy(BaseStrategy):
             # Clasificar tipo de entrada según confluencia
             signal_strength = "STRONG" if final_confidence >= 70 else "SCALP"
             all_reasons.insert(0, f"{signal_strength} signal with {len(valid_smc_signals)}/3 SMC confirmations")
+
+            # ===== EXPORTAR METADATOS PARA GUI =====
+            # Actualizar estado de análisis para visualización en tiempo real
+            from datetime import datetime
+            self.last_analysis_state = {
+                "vsa_signal": vsa_signal_type.value if self.enable_vsa else "DISABLED",
+                "vsa_confidence": vsa_confidence if self.enable_vsa else 0.0,
+                "ewo_trend": kaufman_trend if self.enable_kaufman_filter else "DISABLED",
+                "regime": "TRENDING" if kaufman_trend in ["UP", "DOWN"] else "RANGING",
+                "confluence_score": final_confidence,
+                "timestamp": datetime.now()
+            }
 
             return StrategySignal(
                 name=self.name,
