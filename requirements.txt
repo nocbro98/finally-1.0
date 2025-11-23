@@ -29,6 +29,7 @@ scipy>=1.11.0
 
 # GUI (for future integration)
 tkinter-tooltip>=0.3.0
+matplotlib>=3.8.0  # Para gráficos de backtesting y equity curves
 
 # Logging and Monitoring
 python-json-logger>=2.0.7
