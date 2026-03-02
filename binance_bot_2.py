@@ -183,7 +183,7 @@ class RiskProfileConfig:
             'cooldown_after_win': 15,
             'max_trades_per_hour': 4,
             'funding_filter_minutes': 10,
-            # Salidas normales: 50% TP1→BE, 30% TP2, 20% trailing
+            # Salidas normales: 50% TP1->BE, 30% TP2, 20% trailing
             'tp1_percentage': 50,
             'tp2_percentage': 30,
             'tp3_percentage': 20,
@@ -203,7 +203,7 @@ class RiskProfileConfig:
             'cooldown_after_win': 5,
             'max_trades_per_hour': 8,
             'funding_filter_minutes': 5,
-            # Salidas agresivas: 30% TP1→BE, 30% TP2, 40% trailing
+            # Salidas agresivas: 30% TP1->BE, 30% TP2, 40% trailing
             'tp1_percentage': 30,
             'tp2_percentage': 30,
             'tp3_percentage': 40,
@@ -287,7 +287,7 @@ class Config:
     
     # Indicadores técnicos
     ATR_PERIOD = 14
-    ATR_MULTIPLIER = 2.0
+    ATR_MULTIPLIER = 2.5
     ATR_MULTIPLIER_TRAILING = 2.5
     RSI_PERIOD = 14
     
@@ -1173,8 +1173,8 @@ class FibonacciAnalyzer:
                 return {'signal': 0, 'confidence': 0, 'details': {}}
             
             # Encontrar swing high/low recientes
-            highs = df['high'].values[-50:]
-            lows = df['low'].values[-50:]
+            highs = df['high'].values[-150:]
+            lows = df['low'].values[-150:]
             closes = df['close'].values
             current_price = closes[-1]
             
@@ -1445,7 +1445,7 @@ class SmartMoneyDetector:
         # Bullish Order Block: vela bajista seguida de fuerte movimiento alcista
         # FIX: Cambiar range para evitar índice fuera de límites
         # Con len(closes)=20: range(17, 18) itera solo i=17, evitando acceso a closes[20]
-        for i in range(len(closes) - 3, len(closes) - 2):
+        for i in range(len(closes) - 15, len(closes) - 2):
             if closes[i] < opens[i]:  # Vela bajista
                 # Verificar movimiento alcista después
                 if closes[i+1] > closes[i] and closes[i+2] > closes[i+1]:
@@ -1465,7 +1465,7 @@ class SmartMoneyDetector:
 
         # Bearish Order Block
         # FIX: Mismo ajuste para evitar índice fuera de límites
-        for i in range(len(closes) - 3, len(closes) - 2):
+        for i in range(len(closes) - 15, len(closes) - 2):
             if closes[i] > opens[i]:  # Vela alcista
                 # Verificar movimiento bajista después
                 if closes[i+1] < closes[i] and closes[i+2] < closes[i+1]:
@@ -1492,7 +1492,7 @@ class SmartMoneyDetector:
         current_price = df['close'].values[-1]
         
         # Bullish FVG: gap entre el high de hace 2 velas y el low actual
-        for i in range(len(highs) - 2):
+        for i in range(len(highs) - 5):
             gap_bottom = highs[i]
             gap_top = lows[i+2]
             
@@ -1768,16 +1768,16 @@ class RiskManager:
         if side == 'BUY':
             stop_loss = entry - stop_distance
             take_profits = [
-                entry + (stop_distance * 1.5),  # TP1: 1.5R
-                entry + (stop_distance * 2.5),  # TP2: 2.5R
-                entry + (stop_distance * 4.0)   # TP3: 4R
+                entry + (stop_distance * 1.2),  # TP1: 1.5R
+                entry + (stop_distance * 2.0),  # TP2: 2.5R
+                entry + (stop_distance * 3.0)   # TP3: 4R
             ]
         else:  # SELL
             stop_loss = entry + stop_distance
             take_profits = [
-                entry - (stop_distance * 1.5),  # TP1: 1.5R
-                entry - (stop_distance * 2.5),  # TP2: 2.5R
-                entry - (stop_distance * 4.0)   # TP3: 4R
+                entry - (stop_distance * 1.2),  # TP1: 1.5R
+                entry - (stop_distance * 2.0),  # TP2: 2.5R
+                entry - (stop_distance * 3.0)   # TP3: 4R
             ]
 
         return round(stop_loss, 2), [round(tp, 2) for tp in take_profits]
@@ -2160,7 +2160,7 @@ class OrderManager:
                 if risk_increase_pct > 2.0:  # Tolerancia del 2%
                     self.logger.error(
                         f"[CRITICAL] Ajuste por notional mínimo aumentó riesgo en {risk_increase_pct:.1f}%: "
-                        f"${loss_usdt:.2f} ({loss_pct:.2f}%) → ${actual_loss_usdt:.2f} ({actual_loss_pct:.2f}%). "
+                        f"${loss_usdt:.2f} ({loss_pct:.2f}%) -> ${actual_loss_usdt:.2f} ({actual_loss_pct:.2f}%). "
                         f"CANCELANDO posición..."
                     )
                     # Cerrar posición inmediatamente
@@ -2371,6 +2371,19 @@ class OrderManager:
         """Cancelar todas las órdenes abiertas"""
         try:
             self.client.futures_cancel_all_open_orders(symbol=Config.SYMBOL)
+    if hasattr(self.client, 'futures_cancel_all_algo_open_orders'):
+        try:
+            self.client.futures_cancel_all_algo_open_orders(symbol=Config.SYMBOL)
+        except:
+            pass
+            if hasattr(self.client, 'futures_cancel_all_algo_open_orders'):
+    except Exception as e:
+        logging.warning(f"Error cancel algo: {{e}}")
+        pass
+                try:
+                    self.client.futures_cancel_all_algo_open_orders(symbol=Config.SYMBOL)
+                except:
+                    pass
             self.logger.info("Todas las órdenes canceladas")
         except Exception as e:
             self.logger.error(f"Error cancelando órdenes: {e}")
@@ -2409,7 +2422,7 @@ class MultiStrategyTrader:
         }
 
         self.ic_lookback = 20
-        self.min_confluence = 2  # Mínimo de estrategias de acuerdo (cambiado de 3 a 2 para ser más flexible)
+        self.min_confluence = 1  # Mínimo de estrategias de acuerdo (cambiado de 3 a 2 para ser más flexible)
 
         # Timestamp para actualización periódica de IC weights
         self.last_ic_update = datetime.now()
@@ -2591,7 +2604,7 @@ class MultiStrategyTrader:
                                     old_weight = self.strategy_weights[strategy]['weight']
                                     self.strategy_weights[strategy]['weight'] = new_weight
                                     self.logger.info(
-                                        f"[IC-WEIGHTS] {strategy}: {old_weight:.2%} → {new_weight:.2%}"
+                                        f"[IC-WEIGHTS] {strategy}: {old_weight:.2%} -> {new_weight:.2%}"
                                     )
 
                                 self.last_ic_update = now
@@ -2630,7 +2643,7 @@ class MultiStrategyTrader:
         for strategy, analysis in signals.items():
             self.logger.debug(f"[DEBUG] {strategy}: signal={analysis['signal']}, confidence={analysis['confidence']}")
             
-            if analysis['signal'] != 0 and analysis['confidence'] >= 60:  # CAMBIO: >= en lugar de >
+            if analysis['signal'] != 0 and analysis['confidence'] >= 40:  # CAMBIO: >= en lugar de >
                 strategy_signals.append({
                     'name': strategy,
                     'signal': analysis['signal'],
@@ -3098,10 +3111,17 @@ class TradingBot:
                             # Cancelar SL actual
                             if pos_data.get('sl_order_id'):
                                 try:
-                                    self.order_manager.client.futures_cancel_order(
-                                        symbol=Config.SYMBOL,
-                                        orderId=pos_data['sl_order_id']
-                                    )
+                                    try:
+                                        self.order_manager.client.futures_cancel_order(symbol=Config.SYMBOL, orderId=pos_data['sl_order_id'])
+                                    except:
+                                        if hasattr(self.order_manager.client, 'futures_cancel_algo_order'):
+    except Exception as e:
+        logging.warning(f"Error cancel algo: {{e}}")
+        pass
+                                            try:
+                                                self.order_manager.client.futures_cancel_algo_order(symbol=Config.SYMBOL, algoId=pos_data['sl_order_id'])
+                                            except:
+                                                pass
                                     self.logger.info(f"[BREAKEVEN] SL anterior cancelado: {pos_data['sl_order_id']}")
                                 except Exception as e:
                                     self.logger.warning(f"[BREAKEVEN] No se pudo cancelar SL anterior: {e}")
@@ -3135,15 +3155,19 @@ class TradingBot:
                                 # Para LONG: SL sube con el precio, nunca baja
                                 new_trailing_sl = current_price - trailing_distance
                                 if new_trailing_sl > current_sl:
-                                    self.logger.info(f"[TRAILING] Ajustando SL: ${current_sl:.2f} → ${new_trailing_sl:.2f} (precio actual: ${current_price:.2f})")
+                                    self.logger.info(f"[TRAILING] Ajustando SL: ${current_sl:.2f} -> ${new_trailing_sl:.2f} (precio actual: ${current_price:.2f})")
 
                                     # Cancelar SL actual
                                     if pos_data.get('sl_order_id'):
                                         try:
-                                            self.order_manager.client.futures_cancel_order(
-                                                symbol=Config.SYMBOL,
-                                                orderId=pos_data['sl_order_id']
-                                            )
+                                            try:
+                                                self.order_manager.client.futures_cancel_order(symbol=Config.SYMBOL, orderId=pos_data['sl_order_id'])
+                                            except:
+                                                if hasattr(self.order_manager.client, 'futures_cancel_algo_order'):
+                                                    try:
+                                                        self.order_manager.client.futures_cancel_algo_order(symbol=Config.SYMBOL, algoId=pos_data['sl_order_id'])
+                                                    except:
+                                                        pass
                                         except Exception as e:
                                             self.logger.warning(f"[TRAILING] No se pudo cancelar SL: {e}")
 
@@ -3161,15 +3185,19 @@ class TradingBot:
                                 # Para SHORT: SL baja con el precio, nunca sube
                                 new_trailing_sl = current_price + trailing_distance
                                 if new_trailing_sl < current_sl:
-                                    self.logger.info(f"[TRAILING] Ajustando SL: ${current_sl:.2f} → ${new_trailing_sl:.2f} (precio actual: ${current_price:.2f})")
+                                    self.logger.info(f"[TRAILING] Ajustando SL: ${current_sl:.2f} -> ${new_trailing_sl:.2f} (precio actual: ${current_price:.2f})")
 
                                     # Cancelar SL actual
                                     if pos_data.get('sl_order_id'):
                                         try:
-                                            self.order_manager.client.futures_cancel_order(
-                                                symbol=Config.SYMBOL,
-                                                orderId=pos_data['sl_order_id']
-                                            )
+                                            try:
+                                                self.order_manager.client.futures_cancel_order(symbol=Config.SYMBOL, orderId=pos_data['sl_order_id'])
+                                            except:
+                                                if hasattr(self.order_manager.client, 'futures_cancel_algo_order'):
+                                                    try:
+                                                        self.order_manager.client.futures_cancel_algo_order(symbol=Config.SYMBOL, algoId=pos_data['sl_order_id'])
+                                                    except:
+                                                        pass
                                         except Exception as e:
                                             self.logger.warning(f"[TRAILING] No se pudo cancelar SL: {e}")
 
@@ -3655,10 +3683,10 @@ class TradingBotGUI:
             ('Win Rate:', '0%'),
             ('Profit Factor:', '0.00'),
             ('Max Drawdown:', '0%'),
-            ('Sharpe Ratio:', '0.00'),
+            ('Ganadas (Sesión):', '0'),
             ('Avg Win:', '$0.00'),
             ('Avg Loss:', '$0.00'),
-            ('Consecutive Losses:', '0')
+            ('Pérdidas (Sesión):', '0')
         ]
         
         for i, (label, value) in enumerate(stats):
@@ -3711,7 +3739,7 @@ class TradingBotGUI:
                     'side': row.get('side', 'N/A'),
                     'price': row.get('price', 0),
                     'quantity': row.get('quantity', 0),
-                    'pnl': row.get('pnl', 0) if 'pnl' in row else 0,
+                    'pnl': row.get('pnl_usdt', 0) if 'pnl_usdt' in row else 0,
                     'strategy': row.get('strategy', 'N/A')
                 }
                 self.add_trade(trade_data)
@@ -3863,23 +3891,23 @@ class TradingBotGUI:
             
             # Calcular estadísticas
             total_trades = len(df)
-            winning_trades = len(df[df['pnl'] > 0]) if 'pnl' in df.columns else 0
-            losing_trades = len(df[df['pnl'] < 0]) if 'pnl' in df.columns else 0
+            winning_trades = len(df[df['pnl_usdt'] > 0]) if 'pnl_usdt' in df.columns else 0
+            losing_trades = len(df[df['pnl_usdt'] < 0]) if 'pnl_usdt' in df.columns else 0
             
             win_rate = (winning_trades / total_trades * 100) if total_trades > 0 else 0
             
-            if 'pnl' in df.columns:
-                avg_win = df[df['pnl'] > 0]['pnl'].mean() if winning_trades > 0 else 0
-                avg_loss = abs(df[df['pnl'] < 0]['pnl'].mean()) if losing_trades > 0 else 0
-                total_pnl = df['pnl'].sum()
+            if 'pnl_usdt' in df.columns:
+                avg_win = df[df['pnl_usdt'] > 0]['pnl'].mean() if winning_trades > 0 else 0
+                avg_loss = abs(df[df['pnl_usdt'] < 0]['pnl'].mean()) if losing_trades > 0 else 0
+                total_pnl = df['pnl_usdt'].sum()
                 
                 # Profit factor
-                gross_profit = df[df['pnl'] > 0]['pnl'].sum() if winning_trades > 0 else 0
-                gross_loss = abs(df[df['pnl'] < 0]['pnl'].sum()) if losing_trades > 0 else 1
+                gross_profit = df[df['pnl_usdt'] > 0]['pnl'].sum() if winning_trades > 0 else 0
+                gross_loss = abs(df[df['pnl_usdt'] < 0]['pnl'].sum()) if losing_trades > 0 else 1
                 profit_factor = gross_profit / gross_loss if gross_loss > 0 else 0
                 
                 # Max drawdown (simplificado)
-                cumulative = df['pnl'].cumsum()
+                cumulative = df['pnl_usdt'].cumsum()
                 running_max = cumulative.cummax()
                 drawdown = (cumulative - running_max) / running_max * 100
                 max_drawdown = abs(drawdown.min()) if len(drawdown) > 0 else 0
@@ -3887,7 +3915,7 @@ class TradingBotGUI:
                 # Consecutive losses
                 consecutive_losses = 0
                 current_streak = 0
-                for pnl in df['pnl']:
+                for pnl in df['pnl_usdt']:
                     if pnl < 0:
                         current_streak += 1
                         consecutive_losses = max(consecutive_losses, current_streak)

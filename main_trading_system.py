@@ -342,6 +342,41 @@ class TradingSystem:
                     time.sleep(self.loop_interval)
                     continue
 
+                # --- MONITOREO DE TP FORZADO (Anti-Slippage) ---
+                try:
+                    positions = self.connection_manager.client.futures_position_information(symbol=self.symbol)
+                    current_price = float(self.connection_manager.client.futures_symbol_ticker(symbol=self.symbol)['price'])
+                    active_trade = self.state_store.get('active_tp_trade') if self.state_store else None
+                    
+                    for pos in positions:
+                        pos_amt = float(pos['positionAmt'])
+                        if pos_amt != 0 and active_trade:
+                            tp_price = active_trade['tp_price']
+                            trade_side = active_trade['side']
+                            
+                            # Validar cruce de TP
+                            if (trade_side == 'BUY' and current_price >= tp_price) or                                (trade_side == 'SELL' and current_price <= tp_price):
+                                
+                                self.logger.warning(f"⚠️ Precio cruzó TP ({tp_price}) pero posición sigue abierta. Forzando cierre a mercado.")
+                                close_side = 'SELL' if pos_amt > 0 else 'BUY'
+                                
+                                close_order = self.connection_manager.client.futures_create_order(
+                                    symbol=self.symbol,
+                                    side=close_side,
+                                    type='MARKET',
+                                    quantity=abs(pos_amt),
+                                    reduceOnly=True
+                                )
+                                self.logger.info(f"✅ Cierre forzado exitoso: {close_order.get('orderId')}")
+                                
+                                # Limpieza y cancelación de órdenes sobrantes
+                                self.connection_manager.client.futures_cancel_all_open_orders(symbol=self.symbol)
+                                if self.state_store:
+                                    self.state_store.delete('active_tp_trade')
+                except Exception as e:
+                    self.logger.error(f"Error en monitor de posiciones: {e}")
+                # -----------------------------------------------
+
                 # 3. Detectar régimen
                 regime = self._detect_regime(market_data)
                 if regime:
@@ -350,9 +385,48 @@ class TradingSystem:
                         f"ADX: {regime.trend_strength:.1f}, "
                         f"Volatility: {regime.volatility_percentile:.0f}%ile"
                     )
+                    
+                    # --- CIERRE DE EMERGENCIA POR INVERSION DE TENDENCIA ---
+                    try:
+                        positions = self.connection_manager.client.futures_position_information(symbol=self.symbol)
+                        for pos in positions:
+                            pos_amt = float(pos['positionAmt'])
+                            if pos_amt != 0:
+                                pos_side = 'LONG' if pos_amt > 0 else 'SHORT'
+                                regime_val = regime.trend_type.value if hasattr(regime.trend_type, 'value') else str(regime.trend_type)
+                                
+                                is_reversal = False
+                                # Si estamos LONG y la tendencia cambia a DOWN
+                                if pos_side == 'LONG' and 'down' in regime_val.lower():
+                                    is_reversal = True
+                                # Si estamos SHORT y la tendencia cambia a UP
+                                elif pos_side == 'SHORT' and 'up' in regime_val.lower():
+                                    is_reversal = True
+                                    
+                                if is_reversal:
+                                    self.logger.warning(f"🔄 Inversión de tendencia detectada ({regime_val}). Cerrando posición {pos_side} de emergencia.")
+                                    close_side = 'SELL' if pos_side == 'LONG' else 'BUY'
+                                    
+                                    # Ejecutar cierre a mercado completo
+                                    close_order = self.connection_manager.client.futures_create_order(
+                                        symbol=self.symbol,
+                                        side=close_side,
+                                        type='MARKET',
+                                        quantity=abs(pos_amt),
+                                        reduceOnly=True
+                                    )
+                                    self.logger.info(f"✅ Cerrado exitosamente por cambio de régimen: {close_order.get('orderId')}")
+                                    
+                                    # Limpiar las órdenes huérfanas (SL y TP viejos)
+                                    self.connection_manager.client.futures_cancel_all_open_orders(symbol=self.symbol)
+                                    if self.state_store:
+                                        self.state_store.delete('active_tp_trade')
+                    except Exception as e:
+                        self.logger.error(f"❌ Error comprobando inversión de régimen: {e}")
+                    # -------------------------------------------------------
 
                 # 4. Evaluar estrategias
-                signals = self._evaluate_strategies(market_data)
+                signals = self._evaluate_strategies(market_data, regime)
 
                 # 5. Agregar señales con confluence
                 decision = self.confluence_engine.evaluate(signals)
@@ -369,8 +443,75 @@ class TradingSystem:
                 # 6. Tomar decisión de trading
                 if decision.should_trade():
                     self.logger.info(f"Signal detected: {decision.signal.name}")
-                    # TODO: Implementar lógica de ejecución de órdenes
-                    # Por ahora solo log
+                    try:
+                        side = 'BUY' if decision.signal.name in ['BUY', 'LONG'] else 'SELL'
+                        
+                        allow_shorts = os.getenv('ALLOW_SHORTS', 'True').lower() == 'true'
+                        if side == 'SELL' and not allow_shorts:
+                            self.logger.warning("🚫 Shorts deshabilitados por configuración. Omitiendo trade.")
+                            continue
+                        current_price = market_data['closes'][-1]
+                        
+                        # Cálculo rápido de tamaño de posición (1.5% de riesgo base)
+                        balance = self.connection_manager.get_account_balance()
+                        risk_amount = balance * 0.015 * self.leverage
+                        qty = round(risk_amount / current_price, 3)
+                        
+                        if qty > 0:
+                            # 1. Entrada Market
+                            entry_order = self.connection_manager.client.futures_create_order(
+                                symbol=self.symbol,
+                                side=side,
+                                type='MARKET',
+                                quantity=qty,
+                                newClientOrderId=self.order_registry.generate_client_order_id(self.symbol, 'ENTRY')
+                            )
+                            self.logger.info(f"✅ Orden de entrada realizada: {entry_order.get('orderId')}")
+                            
+                            # 2. Calcular Take Profit (Limit) y Stop Loss (Market)
+                            rr_planificado = 2.0
+                            riesgo_pct = 0.015 # 1.5% ATR aproximado
+                            stop_distance = current_price * riesgo_pct
+                            
+                            if side == 'BUY':
+                                tp_price = round(current_price + (stop_distance * rr_planificado), 1)
+                                sl_price = round(current_price - stop_distance, 1)
+                                tp_side = 'SELL'
+                            else:
+                                tp_price = round(current_price - (stop_distance * rr_planificado), 1)
+                                sl_price = round(current_price + stop_distance, 1)
+                                tp_side = 'BUY'
+                                
+                            # 3. Colocar TP Limit Único (100% qty, reduce_only)
+                            tp_order = self.connection_manager.client.futures_create_order(
+                                symbol=self.symbol,
+                                side=tp_side,
+                                type='LIMIT',
+                                price=tp_price,
+                                timeInForce='GTC',
+                                quantity=qty,
+                                reduceOnly=True,
+                                newClientOrderId=self.order_registry.generate_client_order_id(self.symbol, 'TP')
+                            )
+                            self.logger.info(f"🎯 TP único Limit colocado a {tp_price}: {tp_order.get('orderId')}")
+                            
+                            # 4. Colocar SL de protección
+                            sl_order = self.connection_manager.client.futures_create_order(
+                                symbol=self.symbol,
+                                side=tp_side,
+                                type='STOP_MARKET',
+                                stopPrice=sl_price,
+                                closePosition=True,
+                                newClientOrderId=self.order_registry.generate_client_order_id(self.symbol, 'SL')
+                            )
+                            self.logger.info(f"🛡️ SL colocado a {sl_price}: {sl_order.get('orderId')}")
+                            
+                            # Guardar estado local para el monitor del loop
+                            if self.state_store:
+                                self.state_store.set('active_tp_trade', {'side': side, 'tp_price': tp_price})
+                                
+                    except Exception as e:
+                        self.logger.error(f"❌ Entrada fallida: {e}")
                 else:
                     self.logger.info("No trade signal. Waiting for next iteration.")
 
@@ -436,7 +577,7 @@ class TradingSystem:
             self.logger.error(f"Error detecting regime: {e}", exc_info=True)
             return None
 
-    def _evaluate_strategies(self, market_data: Dict[str, Any]) -> List[StrategySignal]:
+    def _evaluate_strategies(self, market_data: Dict[str, Any], regime=None) -> List[StrategySignal]:
         """
         Evalúa todas las estrategias con los datos de mercado
 
@@ -452,7 +593,8 @@ class TradingSystem:
                     highs=market_data['highs'],
                     lows=market_data['lows'],
                     opens=market_data['opens'],
-                    volumes=market_data.get('volumes')
+                    volumes=market_data.get('volumes'),
+                    regime=regime
                 )
                 signals.append(signal)
 

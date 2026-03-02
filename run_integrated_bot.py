@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import algo_patch
+
 """
 Run Integrated Bot
 Script para ejecutar el bot con TODOS los componentes modernos integrados

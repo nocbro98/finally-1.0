@@ -87,7 +87,8 @@ class SMCStrategy(BaseStrategy):
         highs: np.ndarray,
         lows: np.ndarray,
         opens: np.ndarray,
-        volumes=None
+        volumes=None,
+        regime=None
     ) -> StrategySignal:
         """
         Analiza según SMC

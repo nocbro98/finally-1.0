@@ -1,0 +1,4 @@
+2026-03-02 02:30:30 | INFO | TradingBot | Cliente inicializado en TESTNET (cliente estándar)
+2026-03-02 02:30:31 | INFO | TradingBot | Diferencia de tiempo con servidor: -114ms
+2026-03-02 02:30:33 | WARNING | TradingBot | No se pudo configurar apalancamiento: APIError(code=-4161): Leverage reduction is not supported in Isolated Margin Mode with open positions.
+2026-03-02 02:30:34 | SUCCESS | TradingBot.OrderPrecision | Precisión cargada - Precio: 1 decimales, Cantidad: 3 decimales, Min Notional: $100.0
